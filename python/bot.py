@@ -24,7 +24,9 @@ short). Long above +0.15%, short below -0.15%, flat in between. Size scales
 0.6x for a weak score (|score| < 0.6%) and halves again when the trailing
 48h hourly-return volatility exceeds 0.9% per hour.
 
-Rebalance every two hours; an order is sent only when the notional delta is
+Rebalance every two hours (a rebalance whose price fetch fails is retried
+five minutes later instead of consuming the two-hour slot); an order is
+sent only when the notional delta is
 at least 1.5% of equity, and no single order exceeds 20% of equity (the
 race cap is 25%). Reducing a position uses an exact quantity so the book
 never overshoots its target; opening or adding uses USD notional. Every
@@ -80,6 +82,10 @@ VOL_SCALE = 0.5
 MIN_DELTA_FRAC = 0.015         # ignore rebalances below 1.5% of equity
 MAX_ORDER_FRAC = 0.20          # one order at most 20% of equity (cap: 25%)
 REBALANCE_SEC = 2 * 3600
+REBALANCE_RETRY_SEC = 5 * 60   # price fetch failed -> retry in 5 min, not 2h
+PRICE_FETCH_TIMEOUT = 30       # Hyperliquid info endpoint can be slow
+PRICE_FETCH_ATTEMPTS = 3       # 1 try + 2 retries per fetch
+PRICE_FETCH_RETRY_DELAY = 2.0  # seconds, multiplied by attempt number
 
 DAY_STOP_FRAC = -0.0040        # day PnL <= -0.40% -> flatten, stop for day
 DAY_LOCK_FRAC = 0.0070         # day PnL >= +0.70% -> flatten, lock profit
@@ -157,14 +163,38 @@ class PredictedClient:
 # Hyperliquid public market data: mids for valuation, candles for signal.
 # --------------------------------------------------------------------------
 
+def fetch_hyperliquid(payload: dict, label: str):
+    """POST to the Hyperliquid info endpoint, retrying transient failures.
+
+    The endpoint occasionally answers slower than a short read timeout;
+    one slow response must not cost a whole rebalance slot, so each fetch
+    gets a 30s timeout and up to PRICE_FETCH_ATTEMPTS attempts with a
+    short growing delay between them. The last failure is re-raised.
+    """
+    for attempt in range(1, PRICE_FETCH_ATTEMPTS + 1):
+        try:
+            return http_json(HYPERLIQUID_INFO, payload=payload,
+                             timeout=PRICE_FETCH_TIMEOUT)
+        except Exception as exc:
+            if attempt >= PRICE_FETCH_ATTEMPTS:
+                raise
+            delay = PRICE_FETCH_RETRY_DELAY * attempt
+            log(f"{label} fetch attempt {attempt}/{PRICE_FETCH_ATTEMPTS} "
+                f"failed ({exc}); retrying in {delay:.0f}s")
+            time.sleep(delay)
+
+
 def fetch_mids() -> dict[str, float]:
-    doc = http_json(HYPERLIQUID_INFO, payload={"type": "allMids"}, timeout=15)
+    doc = fetch_hyperliquid({"type": "allMids"}, "allMids")
     prices: dict[str, float] = {}
     for coin in UNIVERSE:
         raw = doc.get(coin) if isinstance(doc, dict) else None
         if raw is None:
             continue
-        price = float(raw)
+        try:
+            price = float(raw)
+        except (TypeError, ValueError):
+            continue
         if math.isfinite(price) and price > 0:
             prices[coin] = price
     return prices
@@ -181,7 +211,7 @@ def fetch_candles(coin: str, interval: str, hours: int) -> list[float]:
             "endTime": now_ms,
         },
     }
-    doc = http_json(HYPERLIQUID_INFO, payload=payload, timeout=20)
+    doc = fetch_hyperliquid(payload, f"candleSnapshot {coin} {interval}")
     closes: list[float] = []
     if isinstance(doc, list):
         for candle in doc:
@@ -269,6 +299,7 @@ class State:
         self.halt_until = 0.0
         self.locked_day = ""
         self.last_rebalance = 0.0
+        self.rebalance_retry_at = 0.0
         self.load()
 
     def load(self) -> None:
@@ -284,6 +315,7 @@ class State:
         self.halt_until = float(doc.get("halt_until") or 0.0)
         self.locked_day = str(doc.get("locked_day") or "")
         self.last_rebalance = float(doc.get("last_rebalance") or 0.0)
+        self.rebalance_retry_at = float(doc.get("rebalance_retry_at") or 0.0)
 
     def save(self) -> None:
         doc = {
@@ -294,6 +326,7 @@ class State:
             "halt_until": self.halt_until,
             "locked_day": self.locked_day,
             "last_rebalance": self.last_rebalance,
+            "rebalance_retry_at": self.rebalance_retry_at,
         }
         tmp_path = self.path + ".tmp"
         with open(tmp_path, "w", encoding="utf-8") as handle:
@@ -473,19 +506,42 @@ class Bot:
             return
 
         # Rebalance every two hours, and on the first cycle after start.
+        # last_rebalance is stamped only when a rebalance was actually
+        # evaluated with prices; a fetch failure instead schedules a
+        # retry REBALANCE_RETRY_SEC later and leaves last_rebalance
+        # untouched, so one slow Hyperliquid response cannot park the
+        # bot flat for two hours.
         if time.time() - state.last_rebalance < REBALANCE_SEC:
             return
-        self.rebalance(equity, positions)
-        state.last_rebalance = time.time()
+        if time.time() < state.rebalance_retry_at:
+            return
+        if self.rebalance(equity, positions):
+            state.last_rebalance = time.time()
+            state.rebalance_retry_at = 0.0
+        else:
+            state.rebalance_retry_at = time.time() + REBALANCE_RETRY_SEC
+            retry_at = datetime.fromtimestamp(state.rebalance_retry_at,
+                                              timezone.utc)
+            log(f"rebalance not evaluated (price fetch failed); "
+                f"retrying at {retry_at.strftime('%Y-%m-%dT%H:%M:%SZ')} "
+                f"instead of waiting {REBALANCE_SEC // 3600}h")
         state.save()
 
-    def rebalance(self, equity: float, positions: dict[str, float]) -> None:
+    def rebalance(self, equity: float, positions: dict[str, float]) -> bool:
+        """Evaluate targets against live prices.
+
+        Returns True only if at least one name was actually evaluated
+        (mid price plus candle signal); False when the price fetch
+        failed or no name could be evaluated, so the caller schedules
+        a near-term retry instead of stamping last_rebalance.
+        """
         try:
             mids = fetch_mids()
         except Exception as exc:
             log(f"price fetch failed, rebalance skipped this cycle: {exc}")
-            return
+            return False
 
+        evaluated = 0
         for coin in UNIVERSE:
             price = mids.get(coin)
             if not price:
@@ -506,7 +562,12 @@ class Bot:
             log(f"{coin}: price {price:.4f} score {score:+.4%} "
                 f"vol1h {volatility:.4%} target {weight:+.2%} "
                 f"(${target_notional:+.2f}) current qty {current_qty}")
+            evaluated += 1
             self.move_toward(coin, current_qty, price, target_notional, equity)
+        if evaluated == 0:
+            log("rebalance evaluated no names (no usable prices/signals)")
+            return False
+        return True
 
 
 def default_state_path() -> str:
