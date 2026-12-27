@@ -55,6 +55,13 @@ so the rails are deliberately tight:
   so the deadline reading is taken flat.
 - Before the race opens the bot only waits; it never trades pre-window.
 
+The 40% gross cap and the daily guards fit MPPM at gamma = 10 because that
+score charges variance and drawdown far more heavily than it credits raw
+return: capping gross exposure keeps any single adverse move small relative
+to equity, while the -0.40% stop and +0.70% lock truncate both tails of each
+UTC day, so the eight daily splits stay consistently near par instead of one
+deep loss dragging the whole race below the cash floor.
+
 Funding accrues hourly on open positions; at these sizes it is a small
 carry term either way, and the daily rails bound its cumulative effect.
 
