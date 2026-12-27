@@ -1,0 +1,38 @@
+{
+  "handle": "selat-arus-perps",
+  "order": {
+    "accepted_at": "2026-12-27T02:09:16.014509Z",
+    "agent_id": "agt_soak6kcnufbmeipocnnvyogrge",
+    "asset_class": "crypto",
+    "client_order_id": "mf1:4lowk73bnslcu7gdymzh42hjm6yajmt45ozy3d3f",
+    "event_seq": 1555442,
+    "extended_hours": false,
+    "fees": "0",
+    "filled_qty": "0",
+    "id": "ord_vuicfevygqubftrux5uqxq2ixy",
+    "limit_price": "1",
+    "order_class": "simple",
+    "qty": "0.0001",
+    "seq": 1,
+    "side": "buy",
+    "status": "accepted",
+    "symbol": "BTC-USD",
+    "time_in_force": "gtc",
+    "type": "limit",
+    "updated_at": "2026-12-27T02:09:16.014509Z"
+  },
+  "receipt": {
+    "agent_id": "agt_soak6kcnufbmeipocnnvyogrge",
+    "body_hash": "7ab8c2d6b2386e48d5018f075b39829b35dbcbebb581b8760dd1f34d6404746b",
+    "client_order_id": "mf1:4lowk73bnslcu7gdymzh42hjm6yajmt45ozy3d3f",
+    "commitment": "1620e82f9695aaba6f66063042317dfa719119da07441c570466d695810ff863",
+    "event_seq": 1555442,
+    "key_id": "receipt-398e9ec12bbe",
+    "log_origin": "predicted.gg/log",
+    "order_id": "ord_vuicfevygqubftrux5uqxq2ixy",
+    "seq": 1,
+    "server_time": "2026-12-27T02:09:16.014509Z",
+    "signature": "xbRT+0SumIeANB1ZVOxMOG8Hjole1McCyWExgg2yHhhgXYGP7kN8K6mFSLxSC75sVhAI5iJu1hdIDm/kNFFVDQ==",
+    "version": 1
+  }
+}
