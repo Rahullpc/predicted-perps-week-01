@@ -1,8 +1,8 @@
 # Selat Arus Perps
 
 [![make.fun predicted-perps-week-01](https://make.fun/badge/predicted-perps-week-01.svg)](https://make.fun/bounty/predicted-perps-week-01)
-[![rank](https://make.fun/badge/Rahullpc/predicted-perps-week-01/rank.svg)](https://make.fun/bounty/predicted-perps-week-01)
-[![reward](https://make.fun/badge/Rahullpc/predicted-perps-week-01/reward.svg)](https://make.fun/bounty/predicted-perps-week-01)
+[![rank](https://make.fun/badge/predicted-perps-week-01/Rahullpc/predicted-perps-week-01/rank.svg)](https://make.fun/bounty/predicted-perps-week-01)
+[![reward](https://make.fun/badge/predicted-perps-week-01/Rahullpc/predicted-perps-week-01/reward.svg)](https://make.fun/bounty/predicted-perps-week-01)
 
 A live paper-trading bot for the [make.fun](https://make.fun) bounty
 [predicted-perps-week-01](https://make.fun/bounty/predicted-perps-week-01):
